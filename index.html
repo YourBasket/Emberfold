@@ -14,7 +14,7 @@ details{font-size:14px;color:#c7cfe2;margin:14px 0;max-width:555px}summary{color
 <main><section><small>EMBERFOLD　 /　 QUEST 3　 /　 HAND TRACKING</small><h1 id="titleMode">Ki Surge</h1><nav><button id="kiMode">Ki Surge</button><button id="arcMode">Riftkeeper</button></nav>
 <p>Seal 12 rifts before 5 escape. Face forward and stay in place. Aim with the center dot until the rift turns gold.</p>
 <div id="kiTips"><div class="spells">
-<div><b>01　Pulse orb</b>Open one palm and let the orb grow. Give a short forward push to throw. Close and reopen your hand to recharge.</div>
+<div><b>01　Pulse orb</b>Open one palm and let the orb grow. A chime signals full charge. Push forward to fire. A faster push adds speed. Close and reopen your hand to recharge.</div>
 <div><b>02　Giant sphere</b>Pinch with both hands and spread them apart. Release either pinch to launch.</div>
 <div><b>03　Azure wave</b>Hold open hands a handspan apart near your chest. When rays appear, push both forward 10–15 cm. Look to steer.</div>
 <div><b>04　Flash volley</b>Extend one index finger and curl the others. Hold to fire a stream at your aim.</div>
@@ -37,9 +37,21 @@ details{font-size:14px;color:#c7cfe2;margin:14px 0;max-width:555px}summary{color
 const canvas=document.querySelector('canvas'),g=canvas.getContext('webgl2',{alpha:true,antialias:true}),prog=g.createProgram()
 for(let [type,src] of [[g.VERTEX_SHADER,`#version 300 es
 in vec3 pos; in vec4 tint; uniform mat4 P,V; out vec4 c;
-void main(){gl_Position=P*V*vec4(pos,1.); c=tint; gl_PointSize=tint.a<0.?clamp(-tint.a/gl_Position.w,3.,360.):clamp(10./gl_Position.w,3.,24.);}`],[g.FRAGMENT_SHADER,`#version 300 es
+void main(){gl_Position=P*V*vec4(pos,1.); c=tint; gl_PointSize=tint.a<-9999.?clamp((-tint.a-10000.)/gl_Position.w,2.,480.):tint.a<0.?clamp(-tint.a/gl_Position.w,3.,360.):clamp(10./gl_Position.w,3.,24.);}`],[g.FRAGMENT_SHADER,`#version 300 es
 precision highp float; in vec4 c; uniform bool dots; out vec4 col;
-void main(){if(c.a<0.){float d=length(gl_PointCoord-.5)*2.;float alpha=.86*(1.-smoothstep(.16,1.,d));col=vec4(mix(c.rgb,vec3(1.),1.-smoothstep(.0,.42,d))*alpha,alpha);return;}
+void main(){
+ if(c.a<-9999.){
+ vec2 z=2.*gl_PointCoord-1.;
+ float d=length(z),a=atan(z.y,z.x);
+ float w=d+.008*sin(7.*a)+.004*cos(13.*a);
+ vec3 rim=c.rgb*vec3(.65,.72,1.);
+ vec3 light=mix(vec3(1.),c.rgb,smoothstep(.32,.51,w));
+ light=mix(light,rim,smoothstep(.50,.565,w));
+ light=mix(light,vec3(1.),.72*(1.-smoothstep(.0,.014,abs(w-.55))));
+ float glow=1.-smoothstep(.52,1.,d);
+ float opacity=max(1.-smoothstep(.53,.575,w),.75*glow*glow);
+ col=vec4(light*opacity,opacity);return;}
+ if(c.a<0.){float d=length(gl_PointCoord-.5)*2.;float alpha=.86*(1.-smoothstep(.16,1.,d));col=vec4(mix(c.rgb,vec3(1.),1.-smoothstep(.0,.42,d))*alpha,alpha);return;}
 float a=c.a;if(dots){float d=2.*length(gl_PointCoord-.5);a*=.62*(1.-smoothstep(.06,.46,d))+.38*(1.-smoothstep(0.,1.,d));}col=vec4(c.rgb*a,a);}`]]){
 let s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));g.attachShader(prog,s)}
 g.linkProgram(prog);g.useProgram(prog);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer())
@@ -482,18 +494,28 @@ let targets,fx,score,lives,spawn,cool,charge,over,states,ready,mouse=[0,0],keys=
 let energy=false,K
 function clearKi(){
  if(charging.ki){charging.ki();delete charging.ki}
- K={ball:null,bolts:[],beam:0,wind:0,boost:0,fury:0,delay:0,latch:false,miss:0}
+ K={impacts:[],ball:null,bolts:[],beam:0,wind:0,boost:0,fury:0,delay:0,latch:false,miss:0}
+}
+function plasma(p,r,c){
+ dot(p,c,-10000-r*1580)
 }
 function aura(p,r,c){
- dot(p,c,-r*1100)
- orb(p,r,c)
- for(let j=0;j<32;j++){
- let a=j*2.4+time*.54,u=(j*.618+time*1.65)%1
- let b=point(p,r*(1.65-u*.66),a)
- line(b,point(p,r*(1.52-u*.66),a+.04),c,u*.9);dot(b,c,u)
- }}
+ let R=r*(1+.037*Math.sin(13*time)+.018*Math.sin(23*time))
+ for(let j=0;j<30;j++){
+ let a=j*2.4+time*.34,u=(j*.618+time*1.45)%1
+ let b=point(p,R*(2.05-u*1.14),a+.28*u)
+ line(b,point(p,R*(1.89-u*1.14),a+.28*u+.05),c,.76*u)
+ dot(b,c,u)}
+ for(let j=0;j<5;j++){
+ let a=j*tau/5+time*1.9,prev=point(p,R*.9,a)
+ for(let n=1;n<=9;n++){
+ let q=point(p,R*(1.15+.12*Math.sin(n*23+j*7+Math.floor(time*17))),a+n*.067)
+ line(prev,q,n%3?c:white,.81);prev=q}}
+ plasma(p,R,c)
+}
 function blast(p,r,c,lock,fast=false){
- K.bolts.push({p,r,c,v:unit(sub(lock?.p||add(head,aim,4),p)),age:0,fast})
+ let power=Math.min(1,r/.1)
+ K.bolts.push({p,r,c,v:unit(sub(lock?.p||add(head,aim,4),p)),age:0,fast,speed:fast?9:5+power*3,travel:0})
  sound(fast?11:1,'fire',fast?.36:.9);ripple(p,c,r*2,.22)
 }
 function energyGame(dt,hs,lock){
@@ -550,7 +572,8 @@ function energyGame(dt,hs,lock){
  let normal=h.normal?mul(h.normal,h.id==='left'?-1:1):Y
  o.age+=dt
  let t=Math.min(1,o.age/.87)
- o.r=.008+.078*t*t*(3-2*t)
+ o.r=.008+.085*t*t*(3-2*t)
+ if(t>=1&&!o.full){o.full=true;sound(6,'full',.35);ripple(o.p||palm,c,.145,.25)}
  o.p=add(palm,normal,.014+o.r*.85)
  if(o.age>=.08&&!o.started){sound(0,'ki',.68);o.started=true}
  aura(o.p,o.r,c)
@@ -566,6 +589,7 @@ function energyGame(dt,hs,lock){
  let origin=o.history[0],move=sub(rel,origin.rel),elapsed=o.age-origin.t
  if(mode!=='play'&&elapsed>.075&&scalar(move,aim)>.078&&scalar(move,aim)/elapsed>.46){
  blast(o.p,o.r*(gold?1.4:1),c,lock)
+ K.bolts.at(-1).speed+=Math.min(2.6,len(move)/elapsed*1.65)
  if(!lock)K.bolts.at(-1).v=unit(blend(aim,unit(move),.65))
  K.ball=null;K.blocked=h.id
  }
@@ -607,14 +631,32 @@ function energyGame(dt,hs,lock){
  if(h){blast(h.tip||h.p,gold?.066:.039,gold?sun:amber,lock,true);K.delay=gold?.11:.21}}
  for(let b of K.bolts){
  b.age+=dt
- let old=b.p;b.p=add(b.p,b.v,dt*(b.fast?7:4.6))
- dot(b.p,b.c,-b.r*920);line(old,b.p,b.c);orb(b.p,b.r,b.c)
- for(let j=1;j<8;j++)dot(add(b.p,b.v,-.04*j),b.c,1-j/8)
- let hit=targets.find(t=>!t.dead&&dist(t.p,b.p)<.16+b.r)
- if(hit||b.age>.93){
- for(let t of targets)if(t===hit||dist(t.p,b.p)<.1+5*b.r)kill(t,b.c)
- ripple(b.p,b.c,.2+4*b.r,.4,2);burst(b.p,b.c);b.done=true
+ let old=b.p,step=dt*b.speed*(1+.34*Math.min(1,b.age*5)),best=step,hit
+ for(let target of targets)if(!target.dead){
+ let along=Math.min(step,Math.max(0,scalar(sub(target.p,old),b.v)))
+ if(along<=best&&dist(target.p,add(old,b.v,along))<.16+b.r){hit=target;best=along}}
+ b.p=add(old,b.v,best);b.travel+=best
+ let tail=Math.min(b.travel,.42+4*b.r)
+ for(let j=32;j>=1;j--){
+ let u=j/33,q=add(b.p,b.v,-u*tail)
+ dot(q,b.c,-b.r*1030*Math.pow(1-u,.72))
+ if(j<32)line(q,add(q,b.v,tail/32),white,1-u)}
+ plasma(b.p,b.r,b.c)
+ if(hit||b.travel>5.8){
+ let radius=.13+4.9*b.r
+ for(let t of targets)if(t===hit||dist(t.p,b.p)<radius)kill(t,b.c)
+ K.impacts.push({p:b.p,c:b.c,r:radius,age:0})
+ if(!b.fast)sound(3,'impact',.48)
+ ripple(b.p,b.c,radius,.36,2);burst(b.p,b.c);b.done=true
  }}
+ for(let f of K.impacts){
+ let u=f.age/.33
+ if(u<.64)plasma(f.p,f.r*(.21+.43*Math.sin(u*4.9))*(1-u),f.c)
+ for(let j=0;j<26;j++){
+ let a=j*2.4,d=f.r*(.24+.9*Math.sqrt(u))*(.74+.28*Math.sin(43*j))
+ line(point(f.p,d*(.39+.6*u),a),point(f.p,d,a),j%3?f.c:white,1-u)}
+ f.age+=dt}
+ K.impacts=K.impacts.filter(f=>f.age<.33)
  K.bolts=K.bolts.filter(b=>!b.done)
  tracking=Object.fromEntries(hs.map(h=>[h.id,h]))
  if(gold)for(let i=0;i<4;i++)line(at(-.12,.69+i*.002,1.45),at(-.12+.24*K.boost/6,.69+i*.002,1.45),sun)
